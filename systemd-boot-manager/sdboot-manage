@@ -250,6 +250,9 @@ generate_uki_entries() {
     token="$(cat /etc/kernel/entry-token 2>/dev/null || cat /etc/machine-id 2>/dev/null)"
     entry_root="$(get_entry_root "$ESP")"
 
+    # Generate cmdline if needed
+    generate_cmdline >/dev/null || true
+
     # Create presets for each installed kernel and build its UKI
     while read -r pkgver; do
         kernel="$(cat "/usr/lib/modules/${pkgver}/pkgbase")"
