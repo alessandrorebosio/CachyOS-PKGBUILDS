@@ -288,8 +288,10 @@ generate_uki_entries() {
 }
 
 generate_cmdline() {
-    local cmdline
+    local cmdline unique=""
     local saved="/etc/cmdline.d/50-systemd-boot-root.conf"
+    local -a params=()
+    local -A uparams=()
 
     mkdir -p /etc/cmdline.d || true
     cmdline="$(generate_root_params)"
@@ -306,9 +308,19 @@ generate_cmdline() {
         cmdline="$(cat /etc/kernel/cmdline) ${cmdline}"
     fi
 
+    # De-duplicate root params
+    read -r -a params <<< "$cmdline"
+
+    for param in "${params[@]}"; do
+        [[ -n "${uparams[$param]:-}" ]] && continue
+        unique+="${param} "
+        uparams["$param"]="true"
+    done
+    [[ -n "$unique" ]] && cmdline="$unique"
+
     cmdline="${cmdline} ${LINUX_OPTIONS}"
 
-    echo "$cmdline"
+    echo "${cmdline%% }"
 }
 
 generate_regular_entries() {
