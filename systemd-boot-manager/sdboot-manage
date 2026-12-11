@@ -79,6 +79,10 @@ for file in /usr/lib/sdboot-manage.conf.d/*.conf /etc/sdboot-manage.conf.d/*.con
     [ -f "${file}" ] && . "${file}"
 done
 
+is_chroot() {
+    [[ "$(stat -c %d:%i /)" != "$(stat -c %d:%i /proc/1/root/.)" ]]
+}
+
 get_entry_root() {
     echo -n "$ESP/loader/entries/"
 }
@@ -183,7 +187,7 @@ append_initrd_entries() {
     echo "initrd ${initrd}" >> "$kernel_entry"
 }
 
-generate_cmdline() {
+generate_root_params() {
     srcdev="$(findmnt -no SOURCE /)"
     srcdev_uuid="$(findmnt -no UUID /)"
     srcdev_partuuid="$(findmnt -no PARTUUID /)"
@@ -230,7 +234,7 @@ generate_cmdline() {
         fi
     done < <(lsblk -nslo NAME,TYPE /dev/disk/by-uuid/"${top_level_uuid}" 2>/dev/null)
 
-    echo "${sdoptions} ${LINUX_OPTIONS}"
+    echo "${sdoptions}"
 }
 
 generate_uki_entries() {
@@ -283,6 +287,30 @@ generate_uki_entries() {
     fi
 }
 
+generate_cmdline() {
+    local cmdline
+    local saved="/etc/cmdline.d/50-systemd-boot-root.conf"
+
+    mkdir -p /etc/cmdline.d || true
+    cmdline="$(generate_root_params)"
+
+    if ! cmp -s <(echo "$cmdline") "$saved" && ! is_chroot; then
+        echo "$cmdline" > "$saved" || true
+    fi
+
+    if [[ -s "$saved" ]]; then
+        cmdline="$(cat "$saved")"
+    fi
+
+    if [[ -s "/etc/kernel/cmdline" ]]; then
+        cmdline="$(cat /etc/kernel/cmdline) ${cmdline}"
+    fi
+
+    cmdline="${cmdline} ${LINUX_OPTIONS}"
+
+    echo "$cmdline"
+}
+
 generate_regular_entries() {
     local cmdline pkgver default_uki title vmlinux initramfs
     local -i override_start override_end
@@ -304,16 +332,7 @@ generate_regular_entries() {
         done < <(LC_ALL=C.UTF-8 find "${ESP}/loader/entries" -type f -name "*.conf")
     fi
 
-    if [[ -s "/etc/kernel/cmdline" ]]; then
-        cmdline="$(cat /etc/kernel/cmdline)"
-    fi
-
-    # Fallback
-    if [[ -z "${cmdline:-}" ]]; then
-        cmdline="$(generate_cmdline)"
-    else
-        cmdline="${cmdline} ${LINUX_OPTIONS}"
-    fi
+    cmdline="$(generate_cmdline)"
 
     # Create entries for each installed kernel
     while read -r pkgver; do
